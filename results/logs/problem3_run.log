@@ -1,63 +1,63 @@
 [1/7] 加载数据与候选集 ...
-      主候选 61、保守候选 49；候选审计表已写。
+      主候选（周内正销售）49、扩展候选（周内有价）61；候选审计表已写。
 [2/7] 构造单品需求锚点与场景（κ=5）...
-      单品需求锚点 61 行；场景长表 3416 行（56 场景，28 营业日份额 x2 + 品类残差，seed 置换配对）。
-      逐单品份额诊断表 61 行；56 场景份额均值与锚点最大偏差 9.7e-14。
+      单品需求锚点 49 行；场景长表 2744 行（56 场景，28 营业日份额 x2 + 品类残差，seed 置换配对）。
+      逐单品份额诊断表 49 行；56 场景份额均值与锚点最大偏差 1.4e-13。
 [3/7] 构造 (m,q) 选项并两阶段 MILP 求解 ...
-      选项数 93647（61 单品，中位 97 q 档）
-      阶段一 rho*=1.0000；阶段二利润=-934.65 元；入选 33 个；status=optimal；MIP gap=9.71e-04；耗时 18.4s
+      选项数 90187（49 单品，中位 123 q 档）
+      阶段一 rho*=0.9994；阶段二利润=-214.32 元；入选 33 个；status=optimal；MIP gap=2.25e-04；耗时 134.9s
 [4/7] 输出主策略表与品类覆盖 ...
 [5/7] 敏感性（候选集/数量/收缩/成本/弹性）...
-      > conservative_49：求解中（tau=1.0）...
-        rho*=1.0000 利润=-218.4 入选=33 min满足率=0.995（67.9s）
+      > extended_price_61：求解中（tau=1.0）...
+        rho*=1.0000 利润=-934.9 入选=33 min满足率=0.995（26.4s）
       > count_27：求解中（tau=1.0）...
-        rho*=0.9196 利润=-640.3 入选=27 min满足率=0.915（304.3s）
+        rho*=0.9987 利润=-999.6 入选=27 min满足率=0.994（254.1s）
       > count_30：求解中（tau=1.0）...
-        rho*=0.9571 利润=-573.3 入选=30 min满足率=0.952（20.7s）
+        rho*=1.0000 利润=-407.2 入选=30 min满足率=0.995（114.0s）
       > count_33：求解中（tau=1.0）...
-        rho*=1.0000 利润=-934.8 入选=33 min满足率=0.995（20.2s）
+        rho*=1.0000 利润=-218.3 入选=33 min满足率=0.995（142.1s）
       > shrink_low_k2：求解中（tau=1.0）...
-        rho*=1.0000 利润=-657.0 入选=33 min满足率=0.995（304.3s）
+        rho*=0.9993 利润=-151.9 入选=33 min满足率=0.994（118.7s）
       > shrink_high_k15：求解中（tau=1.0）...
-        rho*=1.0000 利润=-1061.4 入选=33 min满足率=0.995（21.9s）
+        rho*=1.0000 利润=-281.0 入选=33 min满足率=0.995（11.2s）
       > cost_weekmedian：求解中（tau=1.0）...
-        rho*=1.0000 利润=-935.4 入选=33 min满足率=0.995（14.8s）
+        rho*=0.9994 利润=-249.7 入选=33 min满足率=0.994（97.1s）
       > elasticity_lambda0：求解中（tau=1.0）...
-        FAILED status=stage2_no_solution(Time limit reached. (HiGHS Status 13: model_status is Time limit reached; primal_status is None))（303.8s，无可行解，按失败行记录）
+        rho*=1.0000 利润=102.4 入选=33 min满足率=0.995（71.4s）
       > beta_0.75x：求解中（tau=1.0）...
-        FAILED status=stage2_no_solution(Time limit reached. (HiGHS Status 13: model_status is Time limit reached; primal_status is None))（304.1s，无可行解，按失败行记录）
+        rho*=1.0000 利润=-303.5 入选=33 min满足率=0.995（122.2s）
       > beta_1.25x：求解中（tau=1.0）...
-        rho*=1.0000 利润=-457.0 入选=33 min满足率=0.995（111.6s）
+        rho*=1.0000 利润=-143.5 入选=33 min满足率=0.995（34.0s）
       > tau_low_0.25：求解中（tau=0.25）...
-        rho*=1.0000 利润=-1013.7 入选=33 min满足率=0.995（15.1s）
+        rho*=0.9995 利润=-325.2 入选=33 min满足率=0.994（114.4s）
       > tau_high_4.0：求解中（tau=4.0）...
-        rho*=1.0000 利润=-698.1 入选=33 min满足率=0.995（28.4s）
-          scenario  n_selected  min_fill  total_profit  boundary_hits  overlap_with_main                                                                                                        solver_status  mip_gap  share_tau
-           main_61        33.0    0.9950       -934.65           32.0               33.0                                                                                                              optimal 0.000971       1.00
-   conservative_49        33.0    0.9950       -218.37           30.0               27.0                                                                                                              optimal 0.000978       1.00
-          count_27        27.0    0.9146       -640.25           27.0               27.0                                                suboptimal(Time limit reached. (HiGHS Status 13: Time limit reached)) 0.181576       1.00
-          count_30        30.0    0.9521       -573.33           28.0               30.0                                                                                                              optimal 0.000988       1.00
-          count_33        33.0    0.9950       -934.77           32.0               33.0                                                                                                              optimal 0.000999       1.00
-     shrink_low_k2        33.0    0.9950       -656.98           32.0               31.0                                                suboptimal(Time limit reached. (HiGHS Status 13: Time limit reached)) 0.088954       1.00
-   shrink_high_k15        33.0    0.9950      -1061.38           32.0               31.0                                                                                                              optimal 0.001000       1.00
-   cost_weekmedian        33.0    0.9950       -935.39           33.0               33.0                                                                                                              optimal 0.000928       1.00
-elasticity_lambda0         NaN       NaN           NaN            NaN                NaN stage2_no_solution(Time limit reached. (HiGHS Status 13: model_status is Time limit reached; primal_status is None))      NaN       1.00
-        beta_0.75x         NaN       NaN           NaN            NaN                NaN stage2_no_solution(Time limit reached. (HiGHS Status 13: model_status is Time limit reached; primal_status is None))      NaN       1.00
-        beta_1.25x        33.0    0.9950       -456.96           32.0               31.0                                                                                                              optimal 0.000999       1.00
-      tau_low_0.25        33.0    0.9950      -1013.67           32.0               33.0                                                                                                              optimal 0.000847       0.25
-      tau_high_4.0        33.0    0.9950       -698.09           32.0               31.0                                                                                                              optimal 0.000727       4.00
+        rho*=0.9993 利润=-36.5 入选=33 min满足率=0.994（20.6s）
+          scenario  n_selected  min_fill  total_profit  boundary_hits  overlap_with_main solver_status  mip_gap  share_tau
+     main_sales_49          33    0.9944       -214.32             30                 33       optimal 0.000225       1.00
+ extended_price_61          33    0.9950       -934.94             32                 27       optimal 0.001000       1.00
+          count_27          27    0.9937       -999.62             25                 27       optimal 0.000919       1.00
+          count_30          30    0.9950       -407.18             28                 30       optimal 0.001000       1.00
+          count_33          33    0.9950       -218.34             30                 33       optimal 0.000587       1.00
+     shrink_low_k2          33    0.9944       -151.90             30                 32       optimal 0.000510       1.00
+   shrink_high_k15          33    0.9950       -281.00             31                 31       optimal 0.000956       1.00
+   cost_weekmedian          33    0.9944       -249.74             30                 32       optimal 0.001000       1.00
+elasticity_lambda0          33    0.9950        102.37             29                 31       optimal 0.000333       1.00
+        beta_0.75x          33    0.9950       -303.47             31                 32       optimal 0.000953       1.00
+        beta_1.25x          33    0.9950       -143.55             30                 32       optimal 0.000764       1.00
+      tau_low_0.25          33    0.9945       -325.20             31                 32       optimal 0.000917       0.25
+      tau_high_4.0          33    0.9943        -36.46             30                 31       optimal 0.000729       4.00
 [6/7] 绘图 ...
 [7/7] 关键结论 ...
 
 --- 主策略摘要 ---
-  花叶类：入选 13 个单品，满足率 0.995，利润 -469.5 元
-  花菜类：入选 2 个单品，满足率 0.995，利润 -243.8 元
-  水生根茎类：入选 3 个单品，满足率 0.995，利润 -95.6 元
-  茄类：入选 3 个单品，满足率 0.995，利润 -17.1 元
-  辣椒类：入选 5 个单品，满足率 0.995，利润 -110.0 元
-  食用菌：入选 7 个单品，满足率 0.995，利润 1.4 元
-入选总数 33；总期望利润 -934.65 元；min 品类满足率 0.9950；价格边界命中 32/33
-主策略 status=optimal，MIP gap=9.71e-04。
+  花叶类：入选 13 个单品，满足率 0.994，利润 -282.3 元
+  花菜类：入选 2 个单品，满足率 0.994，利润 30.7 元
+  水生根茎类：入选 3 个单品，满足率 0.994，利润 -94.9 元
+  茄类：入选 3 个单品，满足率 0.994，利润 -16.8 元
+  辣椒类：入选 7 个单品，满足率 0.994，利润 151.0 元
+  食用菌：入选 5 个单品，满足率 0.995，利润 -1.9 元
+入选总数 33；总期望利润 -214.32 元；min 品类满足率 0.9944；价格边界命中 30/33
+主策略 status=optimal，MIP gap=2.25e-04。
 
-完成。总耗时 1605.5s。
+完成。总耗时 1330.8s。
 PROBLEM3_RUN_COMPLETED

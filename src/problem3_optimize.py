@@ -1,9 +1,13 @@
 # -*- coding: utf-8 -*-
 """问题 3：单品选择、补货与定价联合决策（2023-07-01）
 
-在 2023-06-24..06-30 可采购/可售的单品（主候选 61、保守候选 49）中选择 27–33 个，
+在 2023-06-24..06-30 可售单品（主候选 49、扩展敏感性 61 有价）中选择 27–33 个，
 给出逐单品补货量与售价：每个入选单品订购量 >= 2.5 kg，在尽量满足六品类需求的前提下
 最大化期望利润。使用可复现 MILP（scipy.optimize.milp / HiGHS）两阶段词典序目标。
+
+R14（候选集证据口径）：主候选改为该周有正销售记录的 49 个单品（题面"可售品种"证据），
+同期有批发价证据的 61 个单品降为候选证据口径扩展敏感性（批发价不足以证明可订/可售，
+见问题 4 冻结判断）；保留 49 ⊆ 61 且两集均属附件 1 合法单品。
 
 固定 seed=42；只读 2023-06-30 及以前信息；不读 2023-07-01 真实销量/价格/成本。
 """
@@ -122,19 +126,27 @@ def load_category_inputs(inp: dict) -> dict:
 # 候选集（由附件证据重新生成并断言数量）
 # ----------------------------------------------------------------------------
 def build_candidate_sets(inp: dict):
+    """R14：主候选 = 该周（06-24..06-30）有正销售记录的 49 个单品（题面"可售品种"证据）；
+    扩展候选 = 同期至少出现一次批发价的 61 个单品（价格可见，不代表可订/可售，仅作敏感性）。
+    断言：主 49 ⊆ 扩展 61，且两集均属附件 1 合法单品。
+    """
     att3, att2 = inp["att3"], inp["att2"]
-    wk = (att3["price_date"] >= WEEK_START) & (att3["price_date"] <= WEEK_END)
-    main = set(att3.loc[wk, "item_code"].unique())
     sk = (att2["sale_date"] >= WEEK_START) & (att2["sale_date"] <= WEEK_END) & (att2["qty_kg"] > 0)
-    cons = set(att2.loc[sk, "item_code"].unique())
-    assert len(main) == 61, f"主候选集 {len(main)} != 61"
-    assert len(cons) == 49, f"保守候选集 {len(cons)} != 49"
-    assert cons.issubset(main)
-    assert main.issubset(set(inp["att1"]["item_code"]))
-    return main, cons
+    main = set(att2.loc[sk, "item_code"].unique())
+    wk = (att3["price_date"] >= WEEK_START) & (att3["price_date"] <= WEEK_END)
+    ext = set(att3.loc[wk, "item_code"].unique())
+    assert len(main) == 49, f"主候选集 {len(main)} != 49"
+    assert len(ext) == 61, f"扩展候选集 {len(ext)} != 61"
+    assert main.issubset(ext)
+    assert ext.issubset(set(inp["att1"]["item_code"]))
+    return main, ext
 
 
-def build_candidate_audit(inp: dict, main: set, cons: set) -> pd.DataFrame:
+def build_candidate_audit(inp: dict, main: set, ext: set) -> pd.DataFrame:
+    """R15：候选审计表标记 in_main（销售证据主候选）与 in_extended（有价扩展候选）。
+
+    R15 修复：销售日统计对全部 61 个候选（main|ext）统计正销量天数，不再只筛主集。
+    """
     att3, att2 = inp["att3"], inp["att2"]
     item_sales = inp["item_sales"]
     wk = (att3["price_date"] >= WEEK_START) & (att3["price_date"] <= WEEK_END)
@@ -142,17 +154,17 @@ def build_candidate_audit(inp: dict, main: set, cons: set) -> pd.DataFrame:
     wh_last = att3.loc[wk].sort_values("price_date").groupby("item_code")["price_date"].last()
     d7 = set(pd.date_range(WEEK_START, WEEK_END, freq="D"))
     d28 = set(pd.date_range(pd.Timestamp("2023-06-03"), WEEK_END, freq="D"))
-    sd = item_sales[item_sales["item_code"].isin(main) & item_sales["gross_qty"] > 0]
+    sd = item_sales[item_sales["item_code"].isin(main | ext) & item_sales["gross_qty"] > 0]
     sd7 = sd[sd["sale_date"].isin(d7)].groupby("item_code")["sale_date"].nunique()
     sd28 = sd[sd["sale_date"].isin(d28)].groupby("item_code")["sale_date"].nunique()
     mkd = item_sales[item_sales["markup_ratio"].notna()].groupby("item_code")["sale_date"].nunique()
 
     rows = []
-    for it in sorted(main | cons):
+    for it in sorted(main | ext):
         rows.append({
             "item_code": it, "item_name": inp["item_name"].get(it, ""),
             "cat_code": inp["item_cat"].get(it, ""), "cat_name": inp["cat_name"].get(inp["item_cat"].get(it, ""), ""),
-            "in_main": int(it in main), "in_conservative": int(it in cons),
+            "in_main": int(it in main), "in_extended": int(it in ext),
             "wholesale_days_week": int(wh_days.get(it, 0)),
             "wholesale_last_date": str(wh_last.get(it, pd.NaT).date()) if it in wh_last.index else "",
             "sales_days_7": int(sd7.get(it, 0)), "sales_days_28": int(sd28.get(it, 0)),
@@ -372,7 +384,7 @@ def build_share_diagnostics(scenarios: pd.DataFrame, demand_inputs: pd.DataFrame
     因此不要求 share_p05 ≤ share_mean ≤ share_p95，改为：
       - 0 <= min <= P05 <= P50 <= P95 <= max <= 1；
       - min <= mean <= max；std >= 0；
-      - 61 行、item_code 唯一、数值有限、锚点误差 <=1e-6。
+      - 行数=主候选单品数（R14 起为 49）、item_code 唯一、数值有限、锚点误差 <=1e-6。
     share_mean > share_p95 的单品由 right_tail_share_items 单独列为右尾诊断披露。
     """
     g = scenarios.groupby("item_code")["item_share"]
@@ -395,7 +407,7 @@ def build_share_diagnostics(scenarios: pd.DataFrame, demand_inputs: pd.DataFrame
                "norm_share", "mean_anchor_abs_diff", "n_unique_share"]]
     num_cols = ["share_mean", "share_std", "share_min", "share_p05", "share_p50",
                 "share_p95", "share_max", "norm_share", "mean_anchor_abs_diff"]
-    assert len(out) == scenarios["item_code"].nunique() == 61, len(out)
+    assert len(out) == scenarios["item_code"].nunique() == len(set(scenarios["item_code"])), len(out)
     assert out["item_code"].is_unique
     assert np.isfinite(out[num_cols].to_numpy()).all()
     qs = out[["share_min", "share_p05", "share_p50", "share_p95", "share_max"]].to_numpy()
@@ -628,11 +640,12 @@ def historical_max_daily(item_sales: pd.DataFrame, items: set) -> dict:
 # MILP 两阶段求解
 # ----------------------------------------------------------------------------
 def solve_milp(options: list, item_meta: dict, cat_inp: dict, target_c: dict,
-               n_fixed: int | None = None, select_count: tuple | None = None):
+               select_count: tuple | None = None):
     """两阶段词典序 MILP（scipy.milp / HiGHS）。
 
     阶段一：最大化品类最小期望满足率 rho；
     阶段二：固定 rho>=rho*-0.005 后最大化总期望利润。
+    固定入选数通过 select_count=(lo, hi) 控制（缺省 27–33）。
     返回 (status, rho_star, profit, selected, gap, runtime, slacks)。
     """
     from scipy.optimize import Bounds, LinearConstraint, milp
@@ -751,13 +764,12 @@ def summarize(options, selected, item_meta, cat_inp, target_c):
 
 
 def run_solve(inp, cat_inp, items, kappa, cost_mode, beta_map, target_c,
-              n_fixed=None, select_count=None, hist_max=None, tau=TAU_DEF):
-    """完整求解一次，返回汇总 + 选项 + selected 索引。"""
+              select_count=None, hist_max=None, tau=TAU_DEF):
+    """完整求解一次，返回汇总 + 选项 + selected 索引。固定入选数由 select_count 控制。"""
     demand_inputs, scenarios, cost_df, mref_df, item_meta = build_item_data(
         inp, cat_inp, items, kappa, cost_mode, beta_map, tau=tau)
     options, opt_meta, q_counts = build_options(item_meta, cat_inp, hist_max)
-    res = solve_milp(options, item_meta, cat_inp, target_c, n_fixed=n_fixed,
-                     select_count=select_count)
+    res = solve_milp(options, item_meta, cat_inp, target_c, select_count=select_count)
     summ = summarize(options, res["selected"], item_meta, cat_inp, target_c) if res["selected"] else None
     return dict(res=res, summ=summ, options=options, item_meta=item_meta,
                 demand_inputs=demand_inputs, scenarios=scenarios,
@@ -772,10 +784,10 @@ def main():
     print("[1/7] 加载数据与候选集 ...")
     inp = load_inputs()
     cat_inp = load_category_inputs(inp)
-    main_set, cons_set = build_candidate_sets(inp)
-    audit = build_candidate_audit(inp, main_set, cons_set)
+    main_set, ext_set = build_candidate_sets(inp)
+    audit = build_candidate_audit(inp, main_set, ext_set)
     audit.to_csv(TABLES / "p3_candidate_audit.csv", index=False, encoding="utf-8-sig")
-    print(f"      主候选 {len(main_set)}、保守候选 {len(cons_set)}；候选审计表已写。")
+    print(f"      主候选（周内正销售）{len(main_set)}、扩展候选（周内有价）{len(ext_set)}；候选审计表已写。")
 
     print("[2/7] 构造单品需求锚点与场景（κ=5）...")
     # 主 β（λ=1000）
@@ -887,11 +899,11 @@ def main():
         row["runtime_s"] = round(res2["runtime"], 2)
         return row
 
-    def run_one(label, items, kappa, cost_mode, beta, tgt, n_fixed=None, sc=None, hm=None, tau=TAU_DEF):
+    def run_one(label, items, kappa, cost_mode, beta, tgt, sc=None, hm=None, tau=TAU_DEF):
         print(f"      > {label}：求解中（tau={tau}）...", flush=True)
         tA = time.perf_counter()
         rr = run_solve(inp, cat_inp, items, kappa, cost_mode, beta, tgt,
-                       n_fixed=n_fixed, select_count=sc, hist_max=hm, tau=tau)
+                       select_count=sc, hist_max=hm, tau=tau)
         dt = time.perf_counter() - tA
         s = rr["summ"]
         if s is None:
@@ -904,25 +916,25 @@ def main():
     def overlap_n(s):
         return len(set(s["selected_df"]["item_code"]) & main_selected) if s is not None else np.nan
 
-    # 1) 保守候选集
-    cons_hist = historical_max_daily(inp["item_sales"], cons_set)
-    cr = run_one("conservative_49", cons_set, KAPPA_DEF, "last", beta_map, target_c, hm=cons_hist)
-    sens_rows.append(sens_record("conservative_49", cr["res"], cr["summ"], overlap_n(cr["summ"]), "conservative"))
-    # 2) 固定数量 27/30/33（主候选）
+    # 1) 扩展候选集（周内有价证据 61，候选证据口径敏感性）
+    ext_hist = historical_max_daily(inp["item_sales"], ext_set)
+    er = run_one("extended_price_61", ext_set, KAPPA_DEF, "last", beta_map, target_c, hm=ext_hist)
+    sens_rows.append(sens_record("extended_price_61", er["res"], er["summ"], overlap_n(er["summ"]), "extended"))
+    # 2) 固定数量 27/30/33（主候选 49）
     for nf in (27, 30, 33):
         rr = run_one(f"count_{nf}", main_set, KAPPA_DEF, "last", beta_map, target_c,
-                     n_fixed=nf, sc=(nf, nf), hm=hist_max)
+                     sc=(nf, nf), hm=hist_max)
         sens_rows.append(sens_record(f"count_{nf}", rr["res"], rr["summ"], overlap_n(rr["summ"]), "main"))
-    # 3) 收缩强度 low/high
+    # 3) 收缩强度 low/high（主候选 49）
     for kname, kv in (("shrink_low_k2", KAPPA_LOW), ("shrink_high_k15", KAPPA_HIGH)):
         rr = run_one(kname, main_set, kv, "last", beta_map, target_c, hm=hist_max)
         rr["res"]["select_count"] = (27, 33)
         sens_rows.append(sens_record(kname, rr["res"], rr["summ"], overlap_n(rr["summ"]), "main"))
-    # 4) 成本 = 周中位价
+    # 4) 成本 = 周中位价（主候选 49）
     rr = run_one("cost_weekmedian", main_set, KAPPA_DEF, "median", beta_map, target_c, hm=hist_max)
     rr["res"]["select_count"] = (27, 33)
     sens_rows.append(sens_record("cost_weekmedian", rr["res"], rr["summ"], overlap_n(rr["summ"]), "main"))
-    # 5) 弹性 λ=0 / β±25%
+    # 5) 弹性 λ=0 / β±25%（主候选 49）
     rec_all = inp["cat_sales"][inp["cat_sales"]["has_record"]].copy()
     rec_all["m"] = rec_all["avg_unit_price"] / rec_all["wholesale_wavg"]
     pool0, betas0, _ = final_pooled(rec_all, list(cat_inp.keys()), 0)
@@ -935,13 +947,13 @@ def main():
         rr = run_one(fname, main_set, KAPPA_DEF, "last", bm, target_c, hm=hist_max)
         rr["res"]["select_count"] = (27, 33)
         sens_rows.append(sens_record(fname, rr["res"], rr["summ"], overlap_n(rr["summ"]), "main"))
-    # 6) 份额平滑 tau（R9）
+    # 6) 份额平滑 tau（R9，主候选 49）
     for tname, tv in (("tau_low_0.25", TAU_LOW), ("tau_high_4.0", TAU_HIGH)):
         rr = run_one(tname, main_set, KAPPA_DEF, "last", beta_map, target_c, hm=hist_max, tau=tv)
         rr["res"]["select_count"] = (27, 33)
         sens_rows.append(sens_record(tname, rr["res"], rr["summ"], overlap_n(rr["summ"]), "main", tau=tv))
-    # 主策略行（用于完整对照）
-    sens_rows.insert(0, sens_record("main_61", res, summ, len(main_selected), "main"))
+    # 主策略行（用于完整对照，49 销售证据主候选）
+    sens_rows.insert(0, sens_record("main_sales_49", res, summ, len(main_selected), "main"))
     sens_df = pd.DataFrame(sens_rows)
     # 修正敏感行为主策略的 kappa/cost/elasticity 标签
     sens_df["shrink_kappa"] = sens_df["shrink_kappa"].astype(object)
@@ -962,7 +974,7 @@ def main():
     plot_sensitivity(sens_df, inp, plt)
 
     print("[7/7] 关键结论 ...")
-    write_findings(inp, cat_inp, main_set, cons_set, audit, demand_inputs, scenarios,
+    write_findings(inp, cat_inp, main_set, ext_set, audit, demand_inputs, scenarios,
                    sel_df, cov_df, sens_df, res, summ, q_counts, beta_map, target_c, t0, m_audit,
                    share_diag)
 
@@ -1048,11 +1060,11 @@ def plot_sensitivity(sens_df, inp, plt):
     fig, axes = plt.subplots(2, 3, figsize=(15, 8))
     axes = axes.ravel()
     groups = {
-        "候选集": sens_df[sens_df["scenario"].isin(["main_61", "conservative_49"])],
+        "候选集": sens_df[sens_df["scenario"].isin(["main_sales_49", "extended_price_61"])],
         "固定数量": sens_df[sens_df["scenario"].str.startswith("count_")],
         "收缩强度": sens_df[sens_df["scenario"].str.startswith("shrink_")],
-        "成本口径": sens_df[sens_df["scenario"].isin(["main_61", "cost_weekmedian"])],
-        "弹性": sens_df[sens_df["scenario"].isin(["main_61", "elasticity_lambda0", "beta_0.75x", "beta_1.25x"])],
+        "成本口径": sens_df[sens_df["scenario"].isin(["main_sales_49", "cost_weekmedian"])],
+        "弹性": sens_df[sens_df["scenario"].isin(["main_sales_49", "elasticity_lambda0", "beta_0.75x", "beta_1.25x"])],
     }
     for ax, (name, sub) in zip(axes, groups.items()):
         ax.bar(sub["scenario"], sub["total_profit"], color="tab:blue", alpha=0.75)
@@ -1061,7 +1073,7 @@ def plot_sensitivity(sens_df, inp, plt):
         ax.set_title(name, fontsize=11); ax.tick_params(axis="x", rotation=20, labelsize=8)
         ax.set_ylabel("总期望利润 (元)")
     axes[-1].axis("off")
-    axes[-1].text(0.05, 0.5, "各敏感性场景总期望利润（标注为入选单品数）。\n主策略 main_61 为参照。",
+    axes[-1].text(0.05, 0.5, "各敏感性场景总期望利润（标注为入选单品数）。\n主策略 main_sales_49 为参照。",
                   fontsize=11, va="center")
     fig.suptitle("问题 3 敏感性：候选集/数量/收缩/成本/弹性", fontsize=13)
     fig.tight_layout(rect=[0, 0, 1, 0.96])
@@ -1072,16 +1084,17 @@ def plot_sensitivity(sens_df, inp, plt):
 # ----------------------------------------------------------------------------
 # 关键结论
 # ----------------------------------------------------------------------------
-def write_findings(inp, cat_inp, main_set, cons_set, audit, demand_inputs, scenarios,
+def write_findings(inp, cat_inp, main_set, ext_set, audit, demand_inputs, scenarios,
                    sel_df, cov_df, sens_df, res, summ, q_counts, beta_map, target_c, t0, m_audit,
                    share_diag=None, total_seconds: float | None = None):
     L = []
     L.append("# 问题 3 关键结论（p3_key_findings）\n")
-    L.append("说明：在 2023-06-24..06-30 可采购/可售单品中为 2023-07-01 选择 27–33 个并给出"
+    L.append("说明：在 2023-06-24..06-30 可售单品中为 2023-07-01 选择 27–33 个并给出"
              "逐单品补货量与售价，尽量满足六品类需求并最大化期望利润。仅用 2023-06-30 及以前信息；seed=42。\n")
     L.append("## 候选集（`p3_candidate_audit.csv`）\n")
-    L.append(f"- 主候选（周内批发价证据）**{len(main_set)}**；保守候选（周内销售证据）**{len(cons_set)}**；保守 ⊆ 主。")
-    L.append("- 均由附件 1/2/3 重新生成并断言数量；不按利润或未来销量事后筛选。\n")
+    L.append(f"- 主候选（周内正销售证据，题面「可售品种」）**{len(main_set)}**；扩展候选（周内有价证据）**{len(ext_set)}**；主 ⊆ 扩展。")
+    L.append("- 均由附件 1/2/3 重新生成并断言数量；不按利润或未来销量事后筛选。批发价记录本身不足以证明可订/可售"
+             "（问题 4 已冻结判断），因此主方案以销售记录为准，有价集仅作候选证据口径敏感性。\n")
     L.append("## 需求锚点与场景（`p3_item_demand_inputs.csv`、`p3_item_demand_scenarios.csv`）\n")
     L.append("- 原始得分 = 平均(近7日份额、近28日份额、历史同星期份额)，稀疏品向品类长期份额收缩；"
              "收缩权重 λ=n_eff/(n_eff+κ)，κ=5。归一后 D_i0=w_norm·D0_c，断言 Σ=D0_c。")
@@ -1102,7 +1115,7 @@ def write_findings(inp, cat_inp, main_set, cons_set, audit, demand_inputs, scena
         n_rt = int((share_diag["share_mean"] > share_diag["share_p95"]).sum())
         L.append(f"- **逐单品份额诊断（`p3_item_share_diagnostics.csv`，入口）**：{len(share_diag)} 个主候选单品各报告"
                  f" 56 场景份额的均值/标准差/最小值/P05/P50/P95/最大值、唯一份额值数与锚点偏差。"
-                 f"56 场景份额均值与 norm_share 锚点最大绝对偏差 {dmax:.1e} ≤1e-6；61 个单品份额标准差全部 >0"
+                 f"56 场景份额均值与 norm_share 锚点最大绝对偏差 {dmax:.1e} ≤1e-6；{len(share_diag)} 个单品份额标准差全部 >0"
                  f"（中位 {share_diag['share_std'].median():.4f}，范围 {share_diag['share_std'].min():.4f}–"
                  f"{share_diag['share_std'].max():.4f}），份额在场景间均发生波动；每单品 56 场景含 "
                  f"{share_diag['n_unique_share'].min()}–{share_diag['n_unique_share'].max()} 个唯一份额值。")
@@ -1160,30 +1173,34 @@ def write_findings(inp, cat_inp, main_set, cons_set, audit, demand_inputs, scena
                  f"{fmt(r['n_selected'], 'd')} | {fmt(r['min_fill'], '.3f')} | "
                  f"{fmt(r['total_profit'], '.0f')} | {fmt(r['boundary_hits'], 'd')} | "
                  f"{fmt(r['overlap_with_main'], 'd')} |")
-    L.append("- 保守候选集、固定数量、收缩强度、平滑 τ、成本口径、弹性 ±25% 均保持 27–33 入选与可行（λ=0 场景"
-             "300s 时限内阶段二未找到可行解，如实记录为失败行）；满足率与利润随约束变化，但边界解与强入现象稳健。")
+    _fail_sens = sens_df.loc[sens_df['n_selected'].isna(), 'scenario'].tolist()
+    _feas_txt = f"，失败行（阶段二无可行解）：{'、'.join(_fail_sens)}" if _fail_sens else ""
+    L.append(f"- 扩展候选集（有价证据）、固定数量、收缩强度、平滑 τ、成本口径、弹性 ±25% 均保持 27–33 入选与可行"
+             f"（{len(sens_df)-len(_fail_sens)}/{len(sens_df)} 场景求解成功{_feas_txt}）；满足率与利润随约束变化，"
+             "但边界解与强入现象稳健。")
     def _sens_val(scenario: str, col: str):
         return sens_df.loc[sens_df["scenario"] == scenario, col].iloc[0]
-    cons_profit = float(_sens_val("conservative_49", "total_profit"))
-    cons_overlap = int(_sens_val("conservative_49", "overlap_with_main"))
-    L.append(f"- **候选集定义与需求分配的联合敏感性**：主结果 **{summ['total_profit']:.2f} 元**、"
-             f"保守结果 **{cons_profit:.2f} 元**均为给定候选集与品类内需求分配下的事实陈述"
-             f"（两集选品重合 {cons_overlap}/{summ['n_selected']}）。主集比保守集多 **12** 个单品，定义是最近一周"
+    ext_profit = float(_sens_val("extended_price_61", "total_profit"))
+    ext_overlap = int(_sens_val("extended_price_61", "overlap_with_main"))
+    L.append(f"- **候选集定义与需求分配的联合敏感性**：主结果（49 销售证据）**{summ['total_profit']:.2f} 元**、"
+             f"扩展结果（61 有价证据）**{ext_profit:.2f} 元**均为给定候选集与品类内需求分配下的事实陈述"
+             f"（两集选品重合 {ext_overlap}/{summ['n_selected']}）。扩展集比主集多 **12** 个单品，定义是最近一周"
              f"（06-24..06-30）有批发价证据但无销售记录；其中 **9 个**在最近 28 个营业日零销量，另 **3 个**在最近 28 日"
-             f"有销量、但不在本周销售。比较主集与保守集会同时改变候选范围与品类内需求份额的重新归一，因此约 720 元"
-             f"差距是“候选定义 + 需求分配变化”的联合敏感性，不能解释为单纯增加可选项导致利润下降；本模型不据此"
-             f"作超出证据的因果断言。")
+             f"有销量、但不在本周销售。比较两集会同时改变候选范围与品类内需求份额的重新归一，因此利润差"
+             f"（{summ['total_profit']:.0f} vs {ext_profit:.0f} 元）是“候选定义 + 需求分配变化”的联合敏感性，"
+             f"不能解释为单纯增减可选项导致利润变化；本模型不据此作超出证据的因果断言。")
     c27 = float(_sens_val("count_27", "total_profit"))
     c30 = float(_sens_val("count_30", "total_profit"))
     f27 = float(_sens_val("count_27", "min_fill"))
     f30 = float(_sens_val("count_30", "min_fill"))
     c125 = float(_sens_val("beta_1.25x", "total_profit"))
-    L.append(f"- **覆盖保证代价高**：在品类内份额带真实跨日波动的 56 场景下，要求每品类期望满足率 ≥99.5% 使主策略"
+    L.append(f"- **覆盖保证代价高**：在品类内份额带真实跨日波动的 56 场景下，要求每品类期望满足率不低于 "
+             f"rho*−0.005={max(0.0, res['rho_star']-0.005):.4f}（约 99.4% 的高覆盖水平）使主策略"
              f"总期望利润为 **负**（{summ['total_profit']:.1f} 元）。原因：单品份额不确定时须加大订购量 q 以覆盖"
              f"高份额场景（可售量 q(1−loss) 抬高、日末无残值），同时压低售价以抬需求够到填充率——先满足率后利润的"
-             f"目标在不确定性下代价显著。放松覆盖要求（count_27/30 满足率 {f27*100:.1f}%/{f30*100:.1f}%）利润升至 "
-             f"{c27:.1f}/{c30:.1f} 元（仍为负），说明 99.5% 覆盖本身只是负利润的部分来源；更高弹性的需求响应"
-             f"（beta_1.25x）使利润改善到 {c125:.1f} 元。")
+             f"目标在不确定性下代价显著。保持高覆盖而收紧可选单品数（count_27/30，min 满足率 {f27*100:.1f}%/"
+             f"{f30*100:.1f}%）利润为 {c27:.1f}/{c30:.1f} 元，说明覆盖约束与可选单品数共同决定负利润水平；更高弹性"
+             f"的需求响应（beta_1.25x）使利润改善到 {c125:.1f} 元。")
     L.append(f"- 平滑 τ 敏感性：τ={TAU_LOW}（保留更多日波动）与 τ={TAU_HIGH}（更强收缩向锚点）均在可行域内求解；"
              f"利润随 τ 变化见上表（tau_low_0.25 / tau_high_4.0），份额结构波动显著性与锚点一致性不受 τ 影响"
              "（raking 后均值恒=锚点）。")
@@ -1193,9 +1210,12 @@ def write_findings(inp, cat_inp, main_set, cons_set, audit, demand_inputs, scena
     n_fail = int(sens_df['solver_status'].str.startswith('stage').sum())
     fail_names = "、".join(sens_df.loc[sens_df['solver_status'].str.startswith('stage'), 'scenario'].tolist())
     extra = f"；{n_fail} 个场景（{fail_names}）阶段二超时无可行解，如实记录为失败行" if n_fail else ""
-    L.append(f"- 求解质量：{n_opt}/{len(sens_df)} 场景 status=optimal（gap≈1e-3）；"
-             f"{n_sub} 个场景（{sub_names}）300s 时限内未收敛，如实记录 incumbent 与 gap，其利润为可行解下界"
-             f"{extra}。\n")
+    if n_sub == 0 and n_fail == 0:
+        L.append(f"- 求解质量：{n_opt}/{len(sens_df)} 场景 status=optimal（gap≈1e-3），无失败/次优行。\n")
+    else:
+        L.append(f"- 求解质量：{n_opt}/{len(sens_df)} 场景 status=optimal（gap≈1e-3）；"
+                 f"{n_sub} 个场景（{sub_names}）300s 时限内未收敛，如实记录 incumbent 与 gap，其利润为可行解下界"
+                 f"{extra}。\n")
     L.append("## 限制与口径\n")
     L.append("- 需求锚点只分配到候选单品，非候选单品需求视为由候选吸收（选品即供货范围）。")
     L.append("- 利润口径 avail=q(1-loss)、sales=min(D,avail)、profit=p·sales−c·q；日末无残值，无双扣减。")

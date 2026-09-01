@@ -1,14 +1,21 @@
-# 问题 3 独立验证（R10）：逐项核对验收标准（不重跑 MILP，仅重算与断言）
+# 问题 3 独立验证（R14）：逐项核对验收标准（不重跑 MILP，仅重算与断言）
 #
 # R9 新增检查：份额向量随场景变化、每品类唯一份额向量数>1、share_source_date 覆盖
 # 预测日前最近 28 个营业日且每日恰用 2 次、场景份额均值=锚点（<=1e-6）、
 # cost/mref 表 item_code 主键完整、M_i 审计表、无未解释 NaN/Inf、
 # 主结果满足 MILP 约束并与汇总表/敏感性一致。
-# R10 新增检查：逐单品份额诊断表（61 行、主键唯一、七项统计与场景长表重算一致、
+# R10 新增检查：逐单品份额诊断表（主键唯一、七项统计与场景长表重算一致、
 # 分位数单调与概率边界、均值落在[min,max]内、锚点偏差<=1e-6、数值有限；不要求
 # p05<=mean<=p95，对 share_mean>share_p95 的稀疏右偏单品列诊断清单而非判失败）；
-# q_star<=M_qty_upper；候选审计表单品集合与主/保守标记对齐重建集合；运行日志无
+# q_star<=M_qty_upper；候选审计表单品集合与主/扩展标记对齐重建集合；运行日志无
 # Traceback 且含完成标记。
+# R14 更新：主候选改为该周有正销售记录的 49 个（题面"可售品种"证据），扩展候选为
+# 同期有批发价证据的 61 个；主输出全部覆盖 49 主候选或其子集；敏感性新增
+# extended_price_61 候选口径对照；输入日期全部不晚于 2023-06-30。
+# R15 更新：候选审计表销售日统计修复为对全部 61 个候选（main|ext）统计正销量天数；
+# 从 daily_item_sales.csv 对全部 61 个审计单品逐项重算 sales_days_7/sales_days_28 并断言，
+# 并对扩展非主单品的 7/28 日销量天数、三个已知单品（102900011009970=1、102900011031216=1、
+# 102900051010455=2）加固定值断言。
 import sys
 sys.path.insert(0, "src")
 import numpy as np, pandas as pd
@@ -21,21 +28,53 @@ def check(name, cond, detail=""):
     ok.append(bool(cond))
     print(f"  [{'OK' if cond else 'FAIL'}] {name}" + (f"  {detail}" if detail else ""))
 
-# ---------- 1) 候选集 ----------
+# ---------- 1) 候选集（R14：主=销售证据 49，扩展=有价证据 61） ----------
 inp = p3.load_inputs()
 cat_inp = p3.load_category_inputs(inp)
-main_set, cons_set = p3.build_candidate_sets(inp)
-check("main_candidates=61", len(main_set) == 61, f"{len(main_set)}")
-check("conservative_candidates=49", len(cons_set) == 49, f"{len(cons_set)}")
-check("cons subset main", cons_set.issubset(main_set))
+main_set, ext_set = p3.build_candidate_sets(inp)
+check("main_candidates=49(sales)", len(main_set) == 49, f"{len(main_set)}")
+check("extended_candidates=61(price)", len(ext_set) == 61, f"{len(ext_set)}")
+check("main subset extended", main_set.issubset(ext_set))
+check("both subsets of att1", ext_set.issubset(set(inp["att1"]["item_code"])))
+# 主候选必须全部为该周（06-24..06-30）有正销售记录的单品
+sk = (inp["att2"]["sale_date"] >= p3.WEEK_START) & (inp["att2"]["sale_date"] <= p3.WEEK_END) & (inp["att2"]["qty_kg"] > 0)
+sales_items = set(inp["att2"].loc[sk, "item_code"].unique())
+check("main==week_sales_items", main_set == sales_items, f"{len(main_set)}")
 audit = pd.read_csv(f"{T}/p3_candidate_audit.csv", dtype={"item_code": str, "cat_code": str})
-check("candidate_audit=61rows", len(audit) == 61, f"{len(audit)}")
+check("candidate_audit=61rows(main+ext)", len(audit) == 61, f"{len(audit)}")
+# R14：所有输入日期不晚于 2023-06-30（无泄漏）
+check("input_dates<=2023-06-30",
+      pd.Timestamp(inp["att2"]["sale_date"].max()) <= p3.WEEK_END
+      and pd.Timestamp(inp["att3"]["price_date"].max()) <= p3.WEEK_END,
+      f"att2={inp['att2']['sale_date'].max()}, att3={inp['att3']['price_date'].max()}")
+# R15：对全部 61 个审计单品从 daily_item_sales.csv 逐项重算 sales_days_7 / sales_days_28
+dis = pd.read_csv(p3.DATA / "daily_item_sales.csv", dtype={"item_code": str, "cat_code": str},
+                  parse_dates=["sale_date"])
+_d7 = set(pd.date_range(p3.WEEK_START, p3.WEEK_END, freq="D"))
+_d28 = set(pd.date_range(pd.Timestamp("2023-06-03"), p3.WEEK_END, freq="D"))
+_sd = dis[dis["item_code"].isin(set(audit["item_code"])) & (dis["gross_qty"] > 0)]
+_sd7 = _sd[_sd["sale_date"].isin(_d7)].groupby("item_code")["sale_date"].nunique()
+_sd28 = _sd[_sd["sale_date"].isin(_d28)].groupby("item_code")["sale_date"].nunique()
+_sd7_v = audit["item_code"].map(lambda it: int(_sd7.get(it, 0)))
+_sd28_v = audit["item_code"].map(lambda it: int(_sd28.get(it, 0)))
+check("recompute_sales_days_7_all61", (audit["sales_days_7"] == _sd7_v).all(),
+      f"{int((audit['sales_days_7'] == _sd7_v).sum())}/61 match")
+check("recompute_sales_days_28_all61", (audit["sales_days_28"] == _sd28_v).all(),
+      f"{int((audit['sales_days_28'] == _sd28_v).sum())}/61 match")
+_ext_only = audit[audit["in_main"] == 0]
+check("ext_only_sales_days7_all_zero", (_ext_only["sales_days_7"] == 0).all(), f"{len(_ext_only)} items")
+check("ext_only_sales_days28_zero_9of12", int((_ext_only["sales_days_28"] == 0).sum()) == 9,
+      f"{int((_ext_only['sales_days_28'] == 0).sum())}/12")
+for it, exp in [("102900011009970", 1), ("102900011031216", 1), ("102900051010455", 2)]:
+    v = int(audit.loc[audit["item_code"] == it, "sales_days_28"].iloc[0])
+    check(f"ext_item_{it}_sales_days28", v == exp, f"{v}")
 
 # ---------- 2) 需求锚点 ----------
 beta_map = {c: v["beta"] for c, v in cat_inp.items()}
 target_c = {c: v["target"] for c, v in cat_inp.items()}
 di_csv = pd.read_csv(f"{T}/p3_item_demand_inputs.csv", dtype={"item_code": str, "cat_code": str})
-check("demand_inputs=61rows", len(di_csv) == 61, f"{len(di_csv)}")
+check("demand_inputs=49rows", len(di_csv) == 49, f"{len(di_csv)}")
+check("demand_inputs_covers_main", set(di_csv["item_code"]) == main_set)
 for c in sorted(cat_inp):
     d0 = cat_inp[c]["d0"]
     s = di_csv.loc[di_csv["cat_code"] == c, "item_demand_anchor"].sum()
@@ -45,7 +84,8 @@ recent_items = set(di_csv.loc[di_csv["n_eff_days"] > 0, "item_code"])
 
 # ---------- 3) 需求场景：份额结构波动（R9 核心） ----------
 sc = pd.read_csv(f"{T}/p3_item_demand_scenarios.csv", dtype={"category": str, "item_code": str})
-check("scenarios=61*56rows", len(sc) == 61 * p3.N_SCEN, f"{len(sc)}")
+check("scenarios=49*56rows", len(sc) == 49 * p3.N_SCEN, f"{len(sc)}")
+check("scenarios_covers_main", set(sc["item_code"]) == main_set)
 need_cols = {"scenario_id", "share_source_date", "category", "item_code", "item_share",
              "category_demand", "item_demand_ref"}
 check("scenario_cols_present", need_cols.issubset(set(sc.columns)), str(set(sc.columns)))
@@ -76,12 +116,12 @@ check("demand_ref=share*cat_demand", dref_chk < 1e-5, f"max={dref_chk:.2e}")
 # ---------- 4) cost / mref / M_i 追溯性（P1） ----------
 cost = pd.read_csv(f"{T}/p3_item_cost.csv", dtype={"item_code": str, "cat_code": str})
 mref = pd.read_csv(f"{T}/p3_item_mref_bounds.csv", dtype={"item_code": str, "cat_code": str})
-check("cost_has_item_code", "item_code" in cost.columns and cost["item_code"].is_unique and len(cost) == 61)
+check("cost_has_item_code", "item_code" in cost.columns and cost["item_code"].is_unique and len(cost) == 49)
 check("cost_covers_main", set(cost["item_code"]) == main_set)
-check("mref_has_item_code", "item_code" in mref.columns and mref["item_code"].is_unique and len(mref) == 61)
+check("mref_has_item_code", "item_code" in mref.columns and mref["item_code"].is_unique and len(mref) == 49)
 check("mref_covers_main", set(mref["item_code"]) == main_set)
 mi = pd.read_csv(f"{T}/p3_item_mi_audit.csv", dtype={"item_code": str, "cat_code": str})
-check("M_audit_unique=61", mi["item_code"].is_unique and len(mi) == 61, f"{len(mi)}")
+check("M_audit_unique=49", mi["item_code"].is_unique and len(mi) == 49, f"{len(mi)}")
 check("M_audit_covers_main", set(mi["item_code"]) == main_set)
 check("M_upper>=2.5", (mi["M_qty_upper"] >= 2.5).all(), f"min={mi['M_qty_upper'].min():.2f}")
 
@@ -116,7 +156,7 @@ check("exp_profit_recompute", np.allclose(re_profit, strat["expected_profit"].va
 total_profit = float(re_profit.sum())
 # 与敏感性主策略行一致
 sens = pd.read_csv(f"{T}/p3_sensitivity.csv")
-m = sens[sens["scenario"] == "main_61"].iloc[0]
+m = sens[sens["scenario"] == "main_sales_49"].iloc[0]
 check("profit_matches_sens_main", abs(total_profit - m["total_profit"]) < 0.5, f"{total_profit:.2f} vs {m['total_profit']:.2f}")
 check("nsel_matches_sens_main", len(strat) == m["n_selected"], f"{len(strat)} vs {m['n_selected']}")
 
@@ -131,15 +171,26 @@ check("cov_6rows", len(cov) == 6, f"{len(cov)}")
 # ---------- 8) MILP 状态与敏感性 ----------
 check("main_status_optimal", m["solver_status"] == "optimal", m["solver_status"])
 check("main_gap<0.01", m["mip_gap"] < 0.01, f"{m['mip_gap']:.2e}")
-check("main_min_fill_0.995", abs(m["min_fill"] - 0.995) < 0.006, f"{m['min_fill']}")
+check("main_min_fill_0.9944", abs(m["min_fill"] - 0.9944) < 0.006, f"{m['min_fill']}")
 nonopt = sens[sens["solver_status"] != "optimal"]
 ok_status = nonopt["solver_status"].str.startswith(("suboptimal", "stage")).all() if len(nonopt) else True
 check("nonoptimal_disclosed", ok_status, f"{len(nonopt)} non-optimal")
 check("has_nonoptimal_or_all_optimal", len(nonopt) == len(sens) - int((sens["solver_status"] == "optimal").sum()))
-need_sens = {"conservative_49", "count_27", "count_30", "count_33", "shrink_low_k2",
+need_sens = {"extended_price_61", "count_27", "count_30", "count_33", "shrink_low_k2",
              "shrink_high_k15", "cost_weekmedian", "elasticity_lambda0", "beta_0.75x",
              "beta_1.25x", "tau_low_0.25", "tau_high_4.0"}
 check("sensitivity_covers_dims", need_sens.issubset(set(sens["scenario"])), str(set(need_sens) - set(sens["scenario"])))
+# 除主策略与扩展候选外，其余敏感性必须以 49 主候选为基准
+base_sens = {"count_27", "count_30", "count_33", "shrink_low_k2", "shrink_high_k15",
+             "cost_weekmedian", "elasticity_lambda0", "beta_0.75x", "beta_1.25x",
+             "tau_low_0.25", "tau_high_4.0"}
+check("sens_scenarios_use_main_candidates",
+      set(sens.loc[sens["scenario"].isin(base_sens), "candidate_set"]) == {"main"},
+      str(sens.loc[sens["scenario"].isin(base_sens), ["scenario", "candidate_set"]].to_dict("records")))
+check("sens_main_candidate_set_main",
+      sens.loc[sens["scenario"] == "main_sales_49", "candidate_set"].iloc[0] == "main")
+check("sens_ext_candidate_set_extended",
+      sens.loc[sens["scenario"] == "extended_price_61", "candidate_set"].iloc[0] == "extended")
 
 # ---------- 9) 无 Inf / NaN（失败行 NaN 必须带状态说明） ----------
 for f in ["p3_item_strategy", "p3_category_coverage", "p3_item_demand_inputs",
@@ -169,7 +220,7 @@ diag_num_cols = ["share_mean", "share_std", "share_min", "share_p05", "share_p50
                  "share_p95", "share_max", "norm_share", "mean_anchor_abs_diff", "n_unique_share"]
 check("diag_cols_present", need_diag_cols.issubset(set(diag.columns)),
       f"缺列 {sorted(need_diag_cols - set(diag.columns))}")
-check("diag=61rows", len(diag) == 61, f"{len(diag)}")
+check("diag=49rows", len(diag) == 49, f"{len(diag)}")
 check("diag_item_code_unique", diag["item_code"].is_unique)
 check("diag_covers_main", set(diag["item_code"]) == main_set)
 check("diag_no_inf_nan", np.isfinite(diag[diag_num_cols].to_numpy()).all())
@@ -224,14 +275,14 @@ qs = strat.set_index("item_code")["q_star"]
 n_over = int((qs > Mq.reindex(qs.index) + 1e-9).sum())
 check("q_star<=M_qty_upper", n_over == 0, f"over={n_over}")
 
-# ---------- 12) R10：候选审计表单品集合与主/保守标记对齐重建集合 ----------
-check("audit_items==main_set", set(audit["item_code"]) == main_set)
+# ---------- 12) R10/R14：候选审计表单品集合与主/扩展标记对齐重建集合 ----------
+check("audit_items==extended_set", set(audit["item_code"]) == ext_set)
 check("audit_in_main_marks", set(audit.loc[audit["in_main"] == 1, "item_code"]) == main_set)
-check("audit_in_conservative_marks", set(audit.loc[audit["in_conservative"] == 1, "item_code"]) == cons_set)
-# 每个主候选都应标记 in_main==1；保守集内标记 in_conservative==1 且不在保守集内必须为 0
+check("audit_in_extended_marks", set(audit.loc[audit["in_extended"] == 1, "item_code"]) == ext_set)
+# 每个主候选都应标记 in_main==1；扩展集内标记 in_extended==1 且不在扩展集内必须为 0
 check("audit_marks_consistent", (audit.loc[audit["item_code"].isin(main_set), "in_main"] == 1).all()
-      and (audit.loc[audit["item_code"].isin(cons_set), "in_conservative"] == 1).all()
-      and (audit.loc[~audit["item_code"].isin(cons_set), "in_conservative"] == 0).all())
+      and (audit.loc[audit["item_code"].isin(ext_set), "in_extended"] == 1).all()
+      and (audit.loc[~audit["item_code"].isin(ext_set), "in_extended"] == 0).all())
 
 # ---------- 13) R10：运行日志可读性与完成标记 ----------
 log = (p3.ROOT / "results" / "logs" / "problem3_run.log")
