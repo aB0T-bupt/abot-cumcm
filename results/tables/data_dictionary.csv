@@ -1,0 +1,15 @@
+﻿source_file,sheet,canonical_name,source_name,dtype,description
+附件1.xlsx,Sheet1,item_code,单品编码,str(15),单品编码（补零统一 15 位）
+附件1.xlsx,Sheet1,item_name,单品名称,str,单品名称
+附件1.xlsx,Sheet1,cat_code,分类编码,str(10),品类/小分类编码（6 个品类）
+附件1.xlsx,Sheet1,cat_name,分类名称,str,品类名称
+附件2.xlsx,Sheet1,sale_date,销售日期,datetime64[D],销售日期（归一化到日）
+附件2.xlsx,Sheet1,scan_time,扫码销售时间,str,扫码时间，保留原始字符串
+附件2.xlsx,Sheet1,qty_kg,销量(千克),float,销量 kg，退货为负值
+附件2.xlsx,Sheet1,unit_price,销售单价(元/千克),float,销售单价
+附件2.xlsx,Sheet1,sale_type,销售类型,str,销售/退货
+附件2.xlsx,Sheet1,is_discount,是否打折销售,str,是/否
+附件3.xlsx,Sheet1,price_date,日期,datetime64[D],批发价日期
+附件3.xlsx,Sheet1,wholesale_price,批发价格(元/千克),float,单品日批发价
+附件4.xlsx,品类平均损耗率,cat_avg_loss_pct,平均损耗率(%),float,品类平均损耗率 %
+附件4.xlsx,Sheet1,loss_rate_pct,损耗率(%),float,单品近期损耗率 %

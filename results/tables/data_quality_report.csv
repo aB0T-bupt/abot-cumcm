@@ -1,0 +1,70 @@
+﻿section,metric,value,unit,note
+att1,rows,251,行,单品—品类映射
+att1,unique_items,251,个,
+att1,unique_categories,6,个,
+att1,duplicate_item_code_rows,0,行,同一单品出现多行
+att1,one_item_to_multi_category,0,个,同一单品映射到多个品类（应为 0）
+att1,null_cells,0,格,
+att1,item_code_width,[15],位,
+att1,cat_code_width,[10],位,
+att2,rows,878503,行,
+att2,date_min,2020-07-01,,
+att2,date_max,2023-06-30,,
+att2,unique_dates,1085,天,
+att2,unique_items_sold,246,个,
+att2,null_cells,0,格,
+att2,full_duplicate_rows,0,行,7 列全字段完全重复
+att2,business_key_duplicate_rows,0,行,业务键（含扫码时间，7 列）重复：sale_date+scan_time+item_code+qty_kg+unit_price+sale_type+is_discount
+att2,same_date_scan_item_dup_rows,1,行,同日期+扫码时间+单品重复（毫秒相同的两条记录，数量/价格可能不同）
+att2,sale_rows,878042,条,
+att2,return_rows,461,条,
+att2,negative_qty_rows,461,条,
+att2,zero_qty_rows,0,条,
+att2,discount_rows,47366,条,
+att2,discount_gross_qty_share,0.0674,比值,打折销量占毛销量比例
+att2,return_rows_discounted,4,条,
+att2,sales_type_sign_mismatch,0,条,退货标记与负销量是否一致（应为 0）
+att2,unit_price_min,0.1,元/kg,
+att2,unit_price_max,119.9,元/kg,
+att2,unit_price_nonpositive,0,条,
+att2,qty_min,-9.082,kg,
+att2,qty_max,160.0,kg,
+att2,unit_price_outliers_tukey,36083,条,按单品 Tukey 1.5IQR 判定
+att2,unit_price_outlier_share,0.04107,比值,
+att2,positive_qty_rows,878042,条,正销量（毛销量）记录数
+att2,qty_outliers_tukey,27221,条,正销量按单品 Tukey 1.5IQR 判定
+att2,qty_outlier_share,0.031,比值,占正销量记录比
+att2,qty_p01_pct,0.029,kg,正销量 0.1% 分位数（量级参考）
+att2,qty_p999_pct,2.6508,kg,正销量 99.9% 分位数（量级参考）
+att2,sold_items_missing_in_att1,0,个,
+att1,items_never_sold,5,个,
+att2,calendar_days,1095,天,
+att2,store_open_days,1085,天,
+att2,closed_days,10,天,完整日历中无任何销售记录的日期
+att2,closed_day_list,2021-02-11;2021-02-12;2022-01-31;2022-11-02;2022-11-04;2022-11-30;2022-12-01;2022-12-02;2022-12-03;2023-01-21,日期,
+att3,rows,55982,行,
+att3,date_min,2020-07-01,,
+att3,date_max,2023-06-30,,
+att3,unique_dates,1091,天,
+att3,unique_items,251,个,
+att3,duplicate_date_item_rows,0,行,同一天同一单品的重复批发价（应为 0）
+att3,null_cells,0,格,
+att3,wholesale_price_min,0.01,元/kg,
+att3,wholesale_price_max,141.0,元/kg,
+att3,wholesale_price_nonpositive,0,条,
+att3,wholesale_items_missing_in_att1,0,个,
+att3,wholesale_days_per_item_median,91,天,
+att3,wholesale_days_per_item_min,1,天,
+att3,wholesale_days_per_item_max,1085,天,
+att3,sold_date_item_pairs,46599,对,"(日期,单品) 去重"
+att3,sold_pairs_missing_wholesale,0,对,销售日缺失当日批发价
+att3,wholesale_rows_beyond_sales,9383,对,有批发价但当日无该单品销售（可为次日备货参考）
+att4,category_rows,6,行,6 个品类平均损耗率
+att4,category_loss_range,"(6.68, 15.51)",%,
+att4,item_rows,251,行,251 个单品损耗率
+att4,item_loss_range,"(0.0, 29.25)",%,
+att4,item_loss_negative,0,个,
+att4,item_loss_above_50,0,个,
+att4,cat_loss_code_missing_in_att1,0,个,
+att4,max_abs_diff_itemavg_vs_given,2.55,pct,单品损耗率按品类均值与给定品类平均的最大绝对差
+att4,loss_items_missing_mapping,0,个,

@@ -1,0 +1,12 @@
+# Python runtime artifacts
+__pycache__/
+*.py[cod]
+
+# Local editor and OS metadata
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Superseded local debug logs; keep results/logs/problem3_run.log tracked.
+results/logs/*_unbuf.log

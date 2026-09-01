@@ -1,0 +1,18 @@
+﻿dimension,scenario,param,total_profit,profit_lift_vs_baseline_pct,boundary_hits,avg_fill_rate
+baseline,baseline,"m=m_ref, q=D0/(1-loss)",2065.17,0.0,,0.873405
+cost,cost_lo80,c=lo80,3537.73,101.25,42.0,0.809867
+cost,cost_point,c=point,4160.94,101.48,42.0,0.809867
+cost,cost_hi80,c=hi80,4784.16,101.65,42.0,0.809867
+demand,demand_0.9x,D0*0.9,3585.46,112.0,42.0,0.788408
+demand,demand_1.0x,D0*1.0,4160.94,101.48,42.0,0.809867
+demand,demand_1.1x,D0*1.1,4740.05,94.07,42.0,0.827445
+loss,loss_0.8x,loss*0.8,4403.14,86.65,42.0,0.817474
+loss,loss_1.0x,loss*1.0,4160.94,101.48,42.0,0.809867
+loss,loss_1.2x,loss*1.2,3907.85,122.81,42.0,0.800674
+elasticity,lambda_0,λ=0,4120.42,99.52,42.0,0.809867
+elasticity,lambda_10,λ=10,4155.46,101.22,42.0,0.809867
+elasticity,lambda_1000,λ=1000,4160.95,101.48,42.0,0.809867
+elasticity,beta_0.75x,beta_0.75x,4262.3,106.39,42.0,0.809867
+elasticity,beta_1.25x,beta_1.25x,4062.08,96.69,42.0,0.809867
+bounds,bounds_main,"[q10,q90]",4160.94,101.48,42.0,0.809867
+bounds,bounds_ext,"[q05,q95]",4768.79,130.91,42.0,0.822219
